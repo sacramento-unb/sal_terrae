@@ -1307,6 +1307,9 @@ class VaticanTUI:
         self.last_question = ""
         self.filter_buf = ""
         self.filter_cursor = 0
+        self.key_buf = ""
+        self.key_cursor = 0
+        self.key_target_provider = None
 
         # Cursors & scrolls per section
         self.list_cursor = 0
@@ -1402,6 +1405,23 @@ class VaticanTUI:
         self.notice_kind = "good" if has_key else "gold"
         self.needs_redraw = True
 
+    def _save_provider_key(self, prov_name, api_key):
+        norm = _normalize_provider(prov_name) or self.active_provider
+        spec = PROVIDERS.get(norm, PROVIDERS["custom"])
+        clean_key = api_key.strip().strip("\"'")
+        if not clean_key:
+            self.notice = f"{ICON['error']} Chave vazia ignorada"
+            self.notice_kind = "crimson"
+            self.needs_redraw = True
+            return
+        os.environ[spec["key_env"]] = clean_key
+        os.environ["LLM_PROVIDER"] = norm
+        _upsert_env_file({spec["key_env"]: clean_key, "LLM_PROVIDER": norm})
+        self._switch_provider(norm)
+        self.notice = f"{ICON['done']} Chave {spec['key_env']} salva em .env e {spec['label']} ativado"
+        self.notice_kind = "good"
+        self.needs_redraw = True
+
     def _start_query(self, question):
         q = question.strip()
         if not q:
@@ -1417,6 +1437,36 @@ class VaticanTUI:
             self.view = "browser"
             self.show_help = True
             self.mode = "list"
+            self.needs_redraw = True
+            return
+        if q.lower().startswith(("/chave", "/key", "/apikey")):
+            parts = q.split()
+            self.view = "browser"
+            self.section = "provedor"
+            self.region = "content"
+            if len(parts) == 1:
+                p_keys = list(PROVIDERS.keys())
+                sel_prov = p_keys[self.provider_cursor] if p_keys else self.active_provider
+                self.key_target_provider = sel_prov
+                self.key_buf = ""
+                self.key_cursor = 0
+                self.mode = "apikey"
+            elif len(parts) == 2:
+                maybe_prov = _normalize_provider(parts[1])
+                if maybe_prov:
+                    self.key_target_provider = maybe_prov
+                    p_keys = list(PROVIDERS.keys())
+                    if maybe_prov in p_keys:
+                        self.provider_cursor = p_keys.index(maybe_prov)
+                    self.key_buf = ""
+                    self.key_cursor = 0
+                    self.mode = "apikey"
+                else:
+                    self.mode = "list"
+                    self._save_provider_key(self.active_provider, parts[1])
+            else:
+                self.mode = "list"
+                self._save_provider_key(parts[1], parts[2])
             self.needs_redraw = True
             return
         if q.lower().startswith(("/provedor", "/provider", "/modelo", "/model")):
@@ -1957,18 +2007,19 @@ class VaticanTUI:
         return _render_panel_lines("Histórico de Consultas", body, width, accent=accent, count=f"({len(self.history)})", height=height)
 
     def _render_provider_panel(self, width, height):
-        panel_focused = (self.region == "content" and self.mode == "list")
+        panel_focused = (self.region == "content" and self.mode in {"list", "apikey"})
         accent = "gold" if panel_focused else "rule"
         inner_w = max(20, width - 4)
         inner_h = max(4, height - 2)
         body = [
-            _paint("muted", "Selecione o provedor de IA (Enter ativa · ou digite /provedor <id> <modelo>):"),
+            _paint("muted", "Selecione o provedor (Enter ativa · tecla c insere/edita a chave em .env):"),
             "",
         ]
         entries = list(PROVIDERS.items())
         self.provider_cursor = max(0, min(self.provider_cursor, len(entries) - 1))
 
-        for idx, (pid, spec) in enumerate(entries[: max(1, inner_h - 4)]):
+        reserve_bottom = 3 if self.mode == "apikey" else 2
+        for idx, (pid, spec) in enumerate(entries[: max(1, inner_h - reserve_bottom - 2)]):
             is_sel = (idx == self.provider_cursor and panel_focused)
             is_active = (pid == self.active_provider)
             has_key = bool(_provider_api_key(pid)) or bool(spec.get("key_optional"))
@@ -1979,25 +2030,50 @@ class VaticanTUI:
             key_badge = (
                 _paint("good", "Chave OK", bold=is_sel)
                 if has_key
-                else _paint("muted", f"Falta {spec['key_env']}")
+                else _paint("crimson" if is_sel else "muted", f"Falta {spec['key_env']} (tecle c)")
             )
             prov_title = f"{pid} · {spec['label']}"
             left_part = f"{ptr}{active_mark}{_pad_right(_paint(name_col, prov_title, bold=(is_sel or is_active)), 34)}"
-            mid_part = _pad_right(_paint("gold" if is_active else "muted", model_shown), max(12, inner_w - 54))
+            mid_part = _pad_right(_paint("gold" if is_active else "muted", model_shown), max(12, inner_w - 58))
             row = f"{left_part}  {mid_part}  {key_badge}"
             body.append(_pad_right(row, inner_w))
 
-        while len(body) < inner_h - 2:
+        while len(body) < inner_h - reserve_bottom:
             body.append("")
         body.append(_rule_line(inner_w, "rule"))
-        body.append(_pad_right(
-            _paint("gold_bright", "Enter", bold=True) + _paint("white", " ativar provedor")
-            + _paint("muted", f"  {ICON['dot']}  ")
-            + _paint("gold_bright", "/modelo <nome>", bold=True) + _paint("white", " trocar modelo")
-            + _paint("muted", f"  {ICON['dot']}  ")
-            + _paint("alabaster", f"Ativo: {self.active_provider.upper()} ({self.active_model})"),
-            inner_w,
-        ))
+        if self.mode == "apikey":
+            t_prov = self.key_target_provider or entries[self.provider_cursor][0]
+            t_spec = PROVIDERS.get(t_prov, PROVIDERS["custom"])
+            masked_preview = (
+                (self.key_buf[:4] + "•" * max(0, len(self.key_buf) - 8) + self.key_buf[-4:])
+                if len(self.key_buf) > 8
+                else ("•" * len(self.key_buf))
+            )
+            cur_cell = _paint("ivory_bg", _paint("ink", " ", bold=True))
+            body.append(_pad_right(
+                _paint("crimson", f"Inserir {t_spec['key_env']}: ", bold=True)
+                + _paint("white", masked_preview)
+                + cur_cell,
+                inner_w,
+            ))
+            body.append(_pad_right(
+                _paint("muted", "Cole ou digite sua chave · ")
+                + _paint("gold_bright", "Enter", bold=True) + _paint("white", " salvar em .env")
+                + _paint("muted", " · ")
+                + _paint("crimson", "Esc", bold=True) + _paint("muted", " cancelar"),
+                inner_w,
+            ))
+        else:
+            body.append(_pad_right(
+                _paint("gold_bright", "Enter", bold=True) + _paint("white", " ativar / inserir chave")
+                + _paint("muted", f"  {ICON['dot']}  ")
+                + _paint("gold_bright", "c", bold=True) + _paint("white", " configurar chave")
+                + _paint("muted", f"  {ICON['dot']}  ")
+                + _paint("gold_bright", "/chave <prov> <key>", bold=True)
+                + _paint("muted", f"  {ICON['dot']}  ")
+                + _paint("alabaster", f"Ativo: {self.active_provider.upper()}"),
+                inner_w,
+            ))
         return _render_panel_lines("Provedores de IA & Modelos", body, width, accent=accent, count=f"({len(entries)})", height=height)
 
     def _render_detail_panel(self, width, height):
@@ -2447,7 +2523,15 @@ class VaticanTUI:
             if not p_keys:
                 return
             sel_prov = p_keys[self.provider_cursor]
-            self._switch_provider(sel_prov)
+            spec = PROVIDERS[sel_prov]
+            has_key = bool(_provider_api_key(sel_prov)) or bool(spec.get("key_optional"))
+            if not has_key:
+                self.key_target_provider = sel_prov
+                self.key_buf = ""
+                self.key_cursor = 0
+                self.mode = "apikey"
+            else:
+                self._switch_provider(sel_prov)
         elif self.section in {"all", "compendio", "magisterio", "notas", "estudos"}:
             items = self._filtered_catalog()
             if not items:
@@ -2589,6 +2673,31 @@ class VaticanTUI:
             self.needs_redraw = True
             return
 
+        # 4b. Browser View - API Key input mode
+        if self.mode == "apikey":
+            if key == "ESC":
+                self.key_buf = ""
+                self.key_cursor = 0
+                self.mode = "list"
+                self.needs_redraw = True
+                return
+            if key == "ENTER":
+                target = self.key_target_provider or self.active_provider
+                entered = self.key_buf.strip()
+                self.key_buf = ""
+                self.key_cursor = 0
+                self.mode = "list"
+                if entered:
+                    self._save_provider_key(target, entered)
+                else:
+                    self.needs_redraw = True
+                return
+            self.key_buf, self.key_cursor = self._edit_text_buffer(
+                self.key_buf, self.key_cursor, key
+            )
+            self.needs_redraw = True
+            return
+
         # 5. Browser View - Document Detail mode
         if self.mode == "detail":
             if key in {"ESC", "LEFT", "h", "BACKSPACE"}:
@@ -2632,6 +2741,15 @@ class VaticanTUI:
         if key == "q":
             self.running = False
             return
+        if key == "c" and self.section == "provedor" and self.region == "content":
+            p_keys = list(PROVIDERS.keys())
+            if p_keys:
+                self.key_target_provider = p_keys[self.provider_cursor]
+                self.key_buf = ""
+                self.key_cursor = 0
+                self.mode = "apikey"
+                self.needs_redraw = True
+                return
         if key in {"/", "c"}:
             self.mode = "search"
             self.region = "content"
@@ -2969,9 +3087,9 @@ def _any_provider_configured():
     return False
 
 
-def _prompt_api_key_if_missing():
+def _prompt_api_key_if_missing(force=False):
     """Prompts for LLM provider and API key interactively and creates/updates .env if missing."""
-    if _any_provider_configured():
+    if not force and _any_provider_configured():
         return True
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("Nenhuma chave de IA configurada. Copie .env.example para .env e informe sua chave.")
@@ -3031,8 +3149,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--index", action="store_true", help="gera/regera o índice (embeddings ou BM25 local) dos arquivos .md")
     parser.add_argument("--api", action="store_true", help="executa apenas a API local")
+    parser.add_argument("--setup", action="store_true", help="abre o assistente interativo para configurar provedor e chave de API em .env")
     parser.add_argument("--provider", help="define o provedor de IA (gemini, openai, claude, kimi, deepseek, openrouter, groq, mistral, xai, ollama)")
     parser.add_argument("--model", help="define o modelo de geração (ex: gemini-3.8-flash, gpt-4o, claude-3-7-sonnet-latest, deepseek-chat)")
+    parser.add_argument("--set-key", help="salva a chave de API do provedor selecionado (ou padrão) no arquivo .env")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
@@ -3045,6 +3165,23 @@ def main():
         os.environ["LLM_PROVIDER"] = norm
     if args.model:
         os.environ["LLM_MODEL"] = args.model.strip()
+
+    if args.set_key:
+        target_prov = _normalize_provider(args.provider) or _detect_default_provider()
+        spec = PROVIDERS.get(target_prov, PROVIDERS["custom"])
+        clean_key = args.set_key.strip().strip("\"'")
+        os.environ[spec["key_env"]] = clean_key
+        os.environ["LLM_PROVIDER"] = target_prov
+        updates = {spec["key_env"]: clean_key, "LLM_PROVIDER": target_prov}
+        if args.model:
+            updates[spec["model_env"]] = args.model.strip()
+        _upsert_env_file(updates)
+        print(_paint("good", f"{ICON['done']} Chave {spec['key_env']} ({spec['label']}) salva em .env com sucesso."))
+        return
+
+    if args.setup:
+        _prompt_api_key_if_missing(force=True)
+        return
 
     if args.index:
         if not _any_provider_configured():

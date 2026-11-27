@@ -73,28 +73,35 @@ O Sal Terrae possui um motor multi-provedor integrado (usando apenas a bibliotec
 | `ollama` | *(Não requer chave)* | `llama3.2` | Sim (`nomic-embed-text` / BM25) |
 | `custom` | `LLM_API_KEY` + `LLM_BASE_URL` | Configurável em `LLM_MODEL` | Híbrido / BM25 Local |
 
-### Como alternar de Provedor ou Modelo
+### Como inserir a chave de API e alternar de Provedor ou Modelo
 
-1. **Em tempo real dentro da TUI**:
-   - Pressione `m` (ou selecione **Provedor IA** na barra lateral) para abrir o painel de provedores e ativar qualquer um com `Enter`.
+Você pode configurar ou trocar a chave de qualquer provedor de **4 maneiras simples**:
+
+1. **Diretamente dentro da interface (TUI)**:
+   - Pressione `m` (ou selecione **Provedor IA** na barra lateral).
+   - Escolha o provedor com `↑↓` e pressione `c` (ou `Enter` em um provedor ainda sem chave): um campo seguro aparecerá no rodapé do painel para você colar a chave e salvar automaticamente no `.env`.
    - Ou digite diretamente na barra de consulta (`/`):
-     - `/provedor claude`
-     - `/provedor kimi kimi-k2-0711-preview`
-     - `/provedor deepseek deepseek-reasoner`
-     - `/provedor openai gpt-4o`
-     - `/modelo gemini-2.5-pro`
-2. **Pela linha de comando**:
+     - `/chave claude sk-ant-...`
+     - `/chave kimi sk-...`
+     - `/chave deepseek sk-...`
+     - `/chave openai sk-...`
+     - `/chave gemini AIza...`
+2. **Pelo assistente interativo no terminal (`--setup`)**:
    ```bash
-   ./sal_terrae --provider claude
-   ./sal_terrae --provider deepseek --model deepseek-reasoner
-   ./sal_terrae --provider kimi
-   ./sal_terrae --provider openai --model gpt-4o
+   ./sal_terrae --setup
    ```
-3. **Pelo arquivo `.env`**:
+3. **Por comando direto no terminal (`--set-key`)**:
+   ```bash
+   ./sal_terrae --provider claude --set-key "sk-ant-..."
+   ./sal_terrae --provider deepseek --set-key "sk-..."
+   ./sal_terrae --provider kimi --set-key "sk-..."
+   ./sal_terrae --provider openai --set-key "sk-..."
+   ```
+4. **Editando o arquivo `.env`**:
    - **Linux / macOS:** `cp .env.example .env`
    - **Windows (PowerShell):** `Copy-Item .env.example .env`
    - **Windows (CMD):** `copy .env.example .env`
-   - Basta preencher a chave do(s) provedor(es) que você utiliza (veja todos os exemplos em [`.env.example`](.env.example)).
+   - Abra o arquivo `.env` e cole sua chave na linha do provedor desejado (ex: `GEMINI_API_KEY=...`, `OPENAI_API_KEY=...`, `ANTHROPIC_API_KEY=...`, `KIMI_API_KEY=...`, `DEEPSEEK_API_KEY=...`). Veja todos os exemplos em [`.env.example`](.env.example).
 
 ---
 
