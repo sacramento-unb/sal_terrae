@@ -1,0 +1,19 @@
+# Normalização de quebras de linha para compatibilidade entre Linux, macOS e Windows
+* text=auto eol=lf
+
+# Scripts Unix e macOS sempre com LF
+sal_terrae text eol=lf
+*.sh text eol=lf
+*.command text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+
+# Scripts Windows com CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Arquivos binários
+*.pdf binary

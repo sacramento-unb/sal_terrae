@@ -1,0 +1,2 @@
+Índice vetorial local gerado com `sal_terrae --index`.
+O arquivo `vetores.json` é criado automaticamente na primeira execução quando `GEMINI_API_KEY` está configurada.

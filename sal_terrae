@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+# Launcher universal Sal Terrae (Linux / macOS)
+set -e
+
+resolve_dir() {
+    target="$1"
+    while [ -L "$target" ]; do
+        dir="$(cd -P "$(dirname "$target")" && pwd)"
+        target="$(readlink "$target")"
+        case "$target" in
+            /*) ;;
+            *) target="$dir/$target" ;;
+        esac
+    done
+    cd -P "$(dirname "$target")" && pwd
+}
+
+ROOT_DIR="$(resolve_dir "$0")"
+cd "$ROOT_DIR"
+
+if command -v python3 >/dev/null 2>&1; then
+    exec python3 "$ROOT_DIR/app/consulta.py" "$@"
+elif command -v python >/dev/null 2>&1; then
+    exec python "$ROOT_DIR/app/consulta.py" "$@"
+else
+    echo "Erro: Python 3 não encontrado. Instale Python 3.10+ (https://www.python.org)." >&2
+    exit 1
+fi
