@@ -15,7 +15,7 @@ Na primeira execução, se você ainda não tiver criado o arquivo `.env`, o pr�
 ### 1. Clonar o repositório
 
 ```bash
-git clone <URL_DO_REPOSITORIO> sal_terrae
+git clone https://github.com/sacramento-unb/sal_terrae.git sal_terrae
 cd sal_terrae
 ```
 
