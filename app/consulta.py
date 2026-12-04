@@ -926,7 +926,7 @@ def _generate_chat_completion(question, context, provider_override=None, model_o
             {
                 "system_instruction": {"parts": [{"text": HARNESS}]},
                 "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1600},
+                "generationConfig": {"temperature": 0.1},
             },
             headers={"x-goog-api-key": cfg["api_key"]},
             label=cfg["label"],
@@ -940,7 +940,9 @@ def _generate_chat_completion(question, context, provider_override=None, model_o
             url,
             {
                 "model": cfg["model"],
-                "max_tokens": 1600,
+                # Anthropic exige este campo; use um teto alto para não cortar
+                # respostas longas por causa do antigo limite de 1.600 tokens.
+                "max_tokens": 8192,
                 "temperature": 0.1,
                 "system": HARNESS,
                 "messages": [{"role": "user", "content": user_prompt}],
@@ -969,7 +971,6 @@ def _generate_chat_completion(question, context, provider_override=None, model_o
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.1,
-            "max_tokens": 1600,
         },
         headers=headers,
         label=cfg["label"],
