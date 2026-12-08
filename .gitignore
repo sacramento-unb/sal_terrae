@@ -3,8 +3,11 @@
 .env.*
 !.env.example
 
-# Índice vetorial gerado localmente (~38 MB)
+# Índice vetorial gerado localmente (binário float32 + metadados + legado JSON)
 indice/vetores.json
+indice/vetores.bin
+indice/vetores.meta.json
+indice/.vetores-*.tmp
 
 # Cache e artefatos Python
 __pycache__/

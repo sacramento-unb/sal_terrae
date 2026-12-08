@@ -2,6 +2,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import json
 import re
+import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,8 +94,6 @@ def split_body(items):
     intro_end = markers[0][0] if markers and markers[0][1] == "CAPÍTULO I" else len(body)
     result = [(CHAPTERS[0], body[:intro_end])]
     for j, (position, marker) in enumerate(markers):
-        if marker == "CAPÍTULO I" and j == 0:
-            pass
         k = next((n for n, (_, _, tag) in enumerate(CHAPTERS) if tag == marker), None)
         if k is None:
             continue
@@ -127,7 +126,6 @@ def main():
     for (filename, title, _), paragraphs in sections:
         if not paragraphs:
             continue
-        first = next((re.match(r"^(\d+)[.\s]", p) for p in paragraphs if re.match(r"^\d+[.\s]", p)), None)
         numbers = [int(m.group(1)) for p in paragraphs if (m := re.match(r"^(\d+)[.\s]", p))]
         range_text = f" §§ {min(numbers)}–{max(numbers)}" if numbers else ""
         content = "\n\n".join(paragraphs)
@@ -144,6 +142,11 @@ def main():
     pdf_path = ROOT / "doc_original/compendio-doutrina-social-da-igreja-2004.pdf"
     if not pdf_path.exists():
         pdf_path = ROOT / "compendio-doutrina-social-da-igreja-2004.pdf"
+    if not shutil.which("pdftotext"):
+        raise RuntimeError(
+            "Binário 'pdftotext' não encontrado. Instale o pacote 'poppler-utils' "
+            "(Linux), 'poppler' (macOS/Homebrew) ou Poppler para Windows."
+        )
     pdf_text = subprocess.run(
         ["pdftotext", "-layout", str(pdf_path), "-"],
         check=True, capture_output=True, text=True,

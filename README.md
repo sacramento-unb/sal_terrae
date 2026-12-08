@@ -90,13 +90,14 @@ Você pode configurar ou trocar a chave de qualquer provedor de **4 maneiras sim
    ```bash
    ./sal_terrae --setup
    ```
-3. **Por comando direto no terminal (`--set-key`)**:
+3. **Por comando direto no terminal (`--set-key`, com entrada oculta recomendada)**:
    ```bash
-   ./sal_terrae --provider claude --set-key "sk-ant-..."
-   ./sal_terrae --provider deepseek --set-key "sk-..."
-   ./sal_terrae --provider kimi --set-key "sk-..."
-   ./sal_terrae --provider openai --set-key "sk-..."
+   ./sal_terrae --provider claude --set-key
+   ./sal_terrae --provider deepseek --set-key
+   ./sal_terrae --provider kimi --set-key
+   ./sal_terrae --provider openai --set-key
    ```
+   *(Também aceita `--set-key "sk-..."` ou leitura via pipe `stdin` com `--set-key -`, salvando o `.env` com permissão restrita `0600` em sistemas POSIX.)*
 4. **Editando o arquivo `.env`**:
    - **Linux / macOS:** `cp .env.example .env`
    - **Windows (PowerShell):** `Copy-Item .env.example .env`
@@ -119,9 +120,11 @@ A TUI segue uma organização visual inspirada em `baairon/torlink` com estétic
   - `f` : Filtra documentos do catálogo ou exibe as fontes recuperadas com barras de afinidade.
   - `1`–`4` e `r` : Atalhos rápidos para `Acervo Completo`, `Compêndio`, `Magistério`, `Notas` e `Resposta`.
   - `?` : Abre o cartão de ajuda em duas colunas.
+  - `/rapido` (ou `--fast` no terminal) : Alterna o **Modo Rápido** (BM25 local em ~0,2 ms sem embedding remoto, `top_k=4` e `thinkingBudget=0`).
   - `/limpar` : Retorna à capa (Splash Screen).
   - `q`, `Ctrl+C` ou `/sair` : Encerra o sistema.
-- **Citações interativas (`[S1]`, `[S2]`, …)**: clique numa citação com o mouse (ou pressione `1`–`9` na tela de resposta) para abrir **lado a lado** o trecho original recuperado e o parágrafo da resposta ligado a ele. `Esc` retorna; `↑↓` percorrem as fontes.
+- **Citações interativas (`[S1]`, `[S2]`, …)**: clique numa citação com o mouse (ou pressione `1`–`9` na tela de resposta) para abrir **lado a lado** o trecho original recuperado e o parágrafo da resposta ligado a ele. `↑↓`/`PgUp`/`PgDn` rolam o trecho original completo; `←→` ou `[` `]` alternam entre as fontes; `Esc` retorna.
+- **Streaming em tempo real**: as fontes recuperadas aparecem imediatamente e o texto da resposta é renderizado progressivamente conforme o LLM gera os tokens (desativável com `--no-stream`).
 
 ---
 
@@ -131,8 +134,8 @@ Ao abrir a TUI (ou executando com `--api`), o serviço HTTP local responde em `h
 
 - `GET /health` — Status do serviço, provedor e modelos ativos e contagem de blocos indexados.
 - `GET /v1/providers` — Lista todos os provedores suportados, modelos padrão e quais estão com chave configurada.
-- `POST /v1/query` — Recebe `{"question": "...", "top_k": 7, "provider": "claude", "model": "..."}` (`provider` e `model` são opcionais por requisição) e retorna a resposta fundamentada com citações Markdown (`[S1](salterrae://source/S1)`), arquivos-fonte, score de relevância e trechos utilizados.
-- `POST /v1/reindex` — Recalcula o índice a partir dos arquivos Markdown em `notas-tematicas/`.
+- `POST /v1/query` — Recebe `{"question": "...", "top_k": 6, "provider": "claude", "model": "...", "stream": false}` (`provider`, `model` e `stream` opcionais). Retorna JSON com citações Markdown (`[S1](salterrae://source/S1)`), modo de recuperação (`hybrid` RRF ou `bm25-local`), latência e trechos utilizados. Com `"stream": true`, responde em **SSE (`text/event-stream`)** com eventos `sources`, `delta`, `done` e `error`.
+- `POST /v1/reindex` — Recalcula o índice de forma atômica a partir dos arquivos Markdown em `notas-tematicas/`.
 
 Exemplo de chamada via `curl` (escolhendo o provedor na requisição):
 ```bash
@@ -141,11 +144,13 @@ curl -s http://127.0.0.1:8765/v1/query \
   -d '{"question": "O que ensina o Compêndio sobre o princípio da subsidiariedade?", "provider": "deepseek"}'
 ```
 
-O harness está embutido em [`app/consulta.py`](app/consulta.py): conduz a pesquisa com prudência pastoral e clareza de um sacerdote experiente, sem alegar identidade clerical; exige respostas em português, estritamente limitadas ao material recuperado; exige referências a parágrafos e notas; e instrui o modelo a declarar quando a base não sustenta uma resposta.
+O harness está embutido em [`app/config.py`](app/config.py) e orquestrado por [`app/service.py`](app/service.py): conduz a pesquisa com prudência pastoral e clareza de um sacerdote experiente, sem alegar identidade clerical; exige respostas em português, estritamente limitadas ao material recuperado; exige referências a parágrafos e notas; e instrui o modelo a declarar quando a base não sustenta uma resposta.
 
 ---
 
-## Estrutura do Repositório e Acervo
+## Arquitetura, Estrutura do Repositório e Testes
+
+O código segue uma **arquitetura em camadas (Ports & Adapters)** com padrões **Strategy + Factory** (provedores LLM/Embeddings), **Repository + Cache em memória** (índice vetorial atômico + índice invertido BM25), **Hybrid RRF** e **Facade (`ConsultationService`)**:
 
 ```text
 sal_terrae/
@@ -154,18 +159,35 @@ sal_terrae/
 ├── sal_terrae.bat              # Launcher para Windows (CMD e Explorer)
 ├── sal_terrae.ps1              # Launcher para Windows PowerShell
 ├── pyproject.toml              # Empacotamento Python padrão (pip / pipx / uv)
-├── .env.example                # Modelo de configuração multi-provedor (Gemini, OpenAI, Claude, Kimi, DeepSeek…)
+├── LICENSE                     # Licença MIT do código + nota de direitos do acervo
+├── .env.example                # Modelo de configuração multi-provedor e tuning
 ├── app/
-│   └── consulta.py             # Motor multi-LLM, RAG (Vetorial + BM25), API HTTP e TUI multiplataforma
+│   ├── config.py               # Caminhos, .env (0600) e resolução isolada de provedores
+│   ├── models.py               # Dataclasses de domínio (Chunk, QueryResult, ProviderConfig)
+│   ├── providers/              # Strategy + Factory: Gemini, Anthropic, OpenAI-compat + SSE
+│   ├── retrieval/              # Chunker com overlap, BM25 invertido, VectorStore atômico e RRF
+│   ├── service.py              # Facade (ConsultationService), streaming, citações e cache LRU
+│   ├── catalog.py              # Catálogo documental para navegação na TUI
+│   ├── api.py                  # Servidor HTTP local (JSON + SSE streaming)
+│   ├── tui/                    # Interface VaticanTUI (streaming + split rolável), input e REPL
+│   ├── cli.py                  # Parser CLI e inicialização
+│   └── consulta.py             # Fachada retrocompatível e entrypoint direto dos launchers
+├── tests/                      # Suíte de testes unitários (unittest, zero dependências)
 ├── doc_original/
 │   └── compendio-doutrina-social-da-igreja-2004.pdf  # Edição portuguesa oficial (2004)
 ├── notas-tematicas/            # 96 arquivos Markdown indexáveis (Compêndio, Magistério, Notas, Estudos)
 ├── referencias/
 │   ├── fontes-oficiais/        # HTML oficial da Santa Sé (Compêndio + 18 documentos magisteriais)
 │   └── estudos-abertos/        # Artigos acadêmicos em PDF e manifest.json
-├── indice/                     # Diretório do índice vetorial local (vetores.json)
+├── indice/                     # Índice local binário float32 (vetores.bin + vetores.meta.json)
 └── scripts/
-    └── preparar_biblioteca.py  # Gerador das notas temáticas e referências a partir do HTML/PDF
+    └── preparar_biblioteca.py  # Gerador das notas temáticas e referências (requer pdftotext)
+```
+
+### Executar a suíte de testes
+
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
 ### Documento analisado e biblioteca de referências
